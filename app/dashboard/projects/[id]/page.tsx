@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useParams, useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import type { Task, Profile, Department } from '@/lib/types'
+import { attachmentHref, uploadTaskAttachment } from '@/lib/attachments'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: '#B4B4B5' },
@@ -392,7 +393,7 @@ function TaskCard({ task, onDelete, onMove, dragStart, onOpen }: {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {(task as any).attachment_url && (
-            <a href={(task as any).attachment_url} target="_blank" rel="noopener noreferrer"
+            <a href={attachmentHref(task.id)} target="_blank" rel="noopener noreferrer"
               style={{ fontSize: '10px', color: '#FFCB1A', textDecoration: 'none' }}
               title={(task as any).attachment_name || 'Attachment'}>
               📎
@@ -434,13 +435,14 @@ function NewTaskModal({ projectId, defaultStatus, profiles, departments, onClose
     let attachment_name = null
     if (attachFile) {
       setUploading(true)
-      const ext = attachFile.name.split('.').pop()
-      const path = `tasks/${projectId}/${Date.now()}.${ext}`
-      const { error: upErr } = await supabase.storage.from('lhc-documents').upload(path, attachFile)
-      if (!upErr) {
-        const { data: { publicUrl } } = supabase.storage.from('lhc-documents').getPublicUrl(path)
-        attachment_url = publicUrl
+      try {
+        attachment_url = await uploadTaskAttachment(projectId, attachFile)
         attachment_name = attachFile.name
+      } catch (err) {
+        alert(`Couldn't attach the file: ${(err as Error).message}`)
+        setUploading(false)
+        setLoading(false)
+        return
       }
       setUploading(false)
     }
@@ -676,13 +678,14 @@ function TaskDetailModal({ task, profiles, departments, onClose, onUpdated, curr
     let attachment_name = task.attachment_name
     if (attachFile) {
       setUploading(true)
-      const ext = attachFile.name.split('.').pop()
-      const path = `tasks/${task.project_id}/${Date.now()}.${ext}`
-      const { error: upErr } = await supabase.storage.from('lhc-documents').upload(path, attachFile)
-      if (!upErr) {
-        const { data: { publicUrl } } = supabase.storage.from('lhc-documents').getPublicUrl(path)
-        attachment_url = publicUrl
+      try {
+        attachment_url = await uploadTaskAttachment(task.project_id, attachFile)
         attachment_name = attachFile.name
+      } catch (err) {
+        alert(`Couldn't attach the file: ${(err as Error).message}`)
+        setUploading(false)
+        setSaving(false)
+        return
       }
       setUploading(false)
     }
@@ -759,7 +762,7 @@ function TaskDetailModal({ task, profiles, departments, onClose, onUpdated, curr
             {task.attachment_url ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
                 <span style={{ fontSize: '18px' }}>📎</span>
-                <a href={task.attachment_url} target="_blank" rel="noopener noreferrer"
+                <a href={attachmentHref(task.id)} target="_blank" rel="noopener noreferrer"
                   style={{ fontSize: '14px', color: '#FFCB1A', fontWeight: 500, textDecoration: 'none',
                     borderBottom: '1px solid #FFCB1A' }}>
                   {task.attachment_name || 'View Attachment'}
