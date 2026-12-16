@@ -18,5 +18,15 @@
         }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/keepalive",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/keepalive",
+      "schedule": "0 18 * * *"
+    }
   ]
 }
