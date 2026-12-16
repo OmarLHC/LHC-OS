@@ -130,11 +130,17 @@ export default function BdPage() {
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: 0 }}>Business development</h1>
           <p style={{ color: '#888', fontSize: '13px', marginTop: '4px' }}>Contracts, billing and money received across all projects.</p>
         </div>
-        <select value={year} onChange={e => setYear(e.target.value)}
-          style={{ padding: '7px 12px', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '13px', background: '#fff' }}>
-          <option value="all">All years</option>
-          {years.map(y => <option key={y} value={y}>Signed in {y}</option>)}
-        </select>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <Link href="/dashboard/bd/import"
+            style={{ padding: '7px 14px', background: '#fff', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '13px', fontWeight: 600, color: '#000', textDecoration: 'none' }}>
+            Import CSV
+          </Link>
+          <select value={year} onChange={e => setYear(e.target.value)}
+            style={{ padding: '7px 12px', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '13px', background: '#fff' }}>
+            <option value="all">All years</option>
+            {years.map(y => <option key={y} value={y}>Signed in {y}</option>)}
+          </select>
+        </div>
       </div>
 
       <div className="kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
