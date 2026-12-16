@@ -21,7 +21,8 @@ export default function ReportsPage() {
 
   async function deleteReport(id: string) {
     if (!confirm('Delete this site report? This cannot be undone.')) return
-    await supabase.from('site_reports').delete().eq('id', id)
+    const { error } = await supabase.from('site_reports').delete().eq('id', id)
+    if (error) { alert(`Couldn't delete the report: ${error.message}`); return }
     setReports(prev => prev.filter((r: any) => r.id !== id))
   }
 
@@ -41,7 +42,8 @@ export default function ReportsPage() {
 
   async function markReviewed(id: string) {
     const { data: { user } } = await supabase.auth.getUser()
-    await supabase.from('site_reports').update({ status: 'reviewed', reviewed_by: user?.id, reviewed_at: new Date().toISOString() }).eq('id', id)
+    const { error } = await supabase.from('site_reports').update({ status: 'reviewed', reviewed_by: user?.id, reviewed_at: new Date().toISOString() }).eq('id', id)
+    if (error) alert(`Couldn't mark the report reviewed: ${error.message}`)
     load()
   }
 
@@ -57,7 +59,7 @@ export default function ReportsPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <div className="stack-sm" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: 0 }}>Site Reports</h1>
           <p style={{ color: '#888', fontSize: '13px', marginTop: '4px' }}>{filtered.length} reports</p>
@@ -69,7 +71,7 @@ export default function ReportsPage() {
         )}
       </div>
 
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <select value={filterProject} onChange={e => setFilterProject(e.target.value)}
           style={{ padding: '7px 12px', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '13px', background: '#fff' }}>
           <option value="">All projects</option>
@@ -88,7 +90,7 @@ export default function ReportsPage() {
           <div style={{ textAlign: 'center', padding: '60px', color: '#B4B4B5', background: '#fff', borderRadius: '12px', border: '0.5px solid #E8E6E3' }}>
             No reports yet. {canSubmit && <span style={{ color: '#FFCB1A', cursor: 'pointer' }} onClick={() => setShowNew(true)}>Submit the first one →</span>}
           </div>
-        ) : filtered.map(r => <ReportCard key={r.id} report={r} isManagement={isManagement} onReview={markReviewed} />)}
+        ) : filtered.map(r => <ReportCard key={r.id} report={r} isManagement={isManagement} onReview={markReviewed} onEdit={setEditReport} onDelete={deleteReport} currentUserId={profile?.id} />)}
       </div>
 
       {editReport && <NewReportModal projects={projects} profile={profile} report={editReport} onClose={() => setEditReport(null)} onCreated={() => { setEditReport(null); load(); }} />}
@@ -104,7 +106,7 @@ function ReportCard({ report, isManagement, onReview, onEdit, onDelete, currentU
 
   return (
     <div style={{ background: '#fff', borderRadius: '12px', border: `1px solid ${isReviewed ? '#E8E6E3' : '#FFCB1A'}`, overflow: 'hidden' }}>
-      <div style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }} onClick={() => setExpanded(e => !e)}>
+      <div style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', cursor: 'pointer' }} onClick={() => setExpanded(e => !e)}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div style={{ textAlign: 'center', background: '#F5F4F1', borderRadius: '8px', padding: '6px 12px', minWidth: '48px' }}>
             <div style={{ fontSize: '18px', fontWeight: 700, color: '#1A1A1A' }}>{format(new Date(report.report_date), 'd')}</div>
@@ -133,7 +135,7 @@ function ReportCard({ report, isManagement, onReview, onEdit, onDelete, currentU
           ) : (
             <span style={{ padding: '3px 10px', borderRadius: '6px', fontSize: '11px', background: '#FFF3CD', color: '#856404' }}>Pending Review</span>
           )}
-          {(isManagement || report.submitter_id === currentUserId) && (
+          {(isManagement || report.submitted_by === currentUserId) && (
             <div style={{ display: 'flex', gap: '4px' }} onClick={e => e.stopPropagation()}>
               <button onClick={() => onEdit(report)}
                 style={{ padding: '4px 10px', background: '#fff', border: '0.5px solid #E8E6E3', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', color: '#505151', fontWeight: 500 }}>Edit</button>
@@ -147,7 +149,7 @@ function ReportCard({ report, isManagement, onReview, onEdit, onDelete, currentU
 
       {expanded && (
         <div style={{ padding: '16px 20px 20px', borderTop: '0.5px solid #F0EEEB' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="grid-2" style={{ gap: '16px' }}>
             {[
               { label: 'Work Completed', value: report.work_completed },
               { label: 'Planned Tomorrow', value: report.work_planned },
@@ -183,12 +185,14 @@ function ReportCard({ report, isManagement, onReview, onEdit, onDelete, currentU
 function NewReportModal({ projects, profile, onClose, onCreated, report }: any) {
   const isEdit = !!report
   const [form, setForm] = useState({
-    project_id: '', report_type: 'daily',
-    report_date: new Date().toISOString().split('T')[0],
-    total_manpower: '', weather: '',
-    work_completed: '', work_planned: '',
-    materials_received: '', materials_pending: '',
-    issues: '', blockers: ''
+    project_id: report?.project_id || '',
+    report_type: report?.report_type || 'daily',
+    report_date: report?.report_date ? String(report.report_date).split('T')[0] : new Date().toISOString().split('T')[0],
+    total_manpower: report?.total_manpower != null ? String(report.total_manpower) : '',
+    weather: report?.weather || '',
+    work_completed: report?.work_completed || '', work_planned: report?.work_planned || '',
+    materials_received: report?.materials_received || '', materials_pending: report?.materials_pending || '',
+    issues: report?.issues || '', blockers: report?.blockers || ''
   })
   const [manpower, setManpower] = useState<{ trade: string; count: string }[]>(report?.manpower_breakdown?.length ? report.manpower_breakdown.map((m: any) => ({ trade: m.trade || '', count: String(m.count || '') })) : [{ trade: '', count: '' }])
   const [loading, setLoading] = useState(false)
@@ -199,15 +203,25 @@ function NewReportModal({ projects, profile, onClose, onCreated, report }: any) 
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     const mb = manpower.filter(m => m.trade && m.count).map(m => ({ trade: m.trade, count: parseInt(m.count) }))
-    await supabase.from('site_reports').insert({
-      project_id: form.project_id, submitted_by: user?.id,
+    const tradeTotal = mb.reduce((sum, m) => sum + (m.count || 0), 0)
+    const fields = {
+      project_id: form.project_id,
       report_type: form.report_type, report_date: form.report_date,
-      total_manpower: parseInt(form.total_manpower) || 0,
+      // If the total is left blank, use the sum of the trades
+      total_manpower: parseInt(form.total_manpower) || tradeTotal,
       weather: form.weather || null, work_completed: form.work_completed || null,
       work_planned: form.work_planned || null, materials_received: form.materials_received || null,
       materials_pending: form.materials_pending || null, issues: form.issues || null,
       blockers: form.blockers || null, manpower_breakdown: mb
-    })
+    }
+    const { error } = isEdit
+      ? await supabase.from('site_reports').update(fields).eq('id', report.id)
+      : await supabase.from('site_reports').insert({ ...fields, submitted_by: user?.id })
+    if (error) {
+      alert(`Couldn't save the report: ${error.message}`)
+      setLoading(false)
+      return
+    }
     onCreated(); onClose()
   }
 
@@ -225,14 +239,14 @@ function NewReportModal({ projects, profile, onClose, onCreated, report }: any) 
   )
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }}>
-      <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '620px', maxHeight: '90vh', overflow: 'auto', padding: '28px' }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 'clamp(0px, 3vw, 20px)' }}>
+      <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '620px', maxHeight: '100%', overflow: 'auto', padding: 'clamp(18px, 4vw, 28px)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
           <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>{isEdit ? 'Edit Site Report' : 'New Site Report'}</h2>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer', color: '#888' }}>×</button>
         </div>
         <form onSubmit={submit}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+          <div className="grid-2">
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#505151', marginBottom: '5px' }}>PROJECT *</label>
               <select required value={form.project_id} onChange={e => setForm(p => ({ ...p, project_id: e.target.value }))}
@@ -250,7 +264,7 @@ function NewReportModal({ projects, profile, onClose, onCreated, report }: any) 
               </select>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', margin: '10px 0' }}>
+          <div className="grid-3" style={{ margin: '10px 0' }}>
             {inp('Date *', 'report_date', 'date')}
             {inp('Total Workers', 'total_manpower', 'number')}
             <div>
@@ -272,7 +286,7 @@ function NewReportModal({ projects, profile, onClose, onCreated, report }: any) 
                   <option value="">Trade</option>
                   {TRADES.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
-                <input type="number" min="0" placeholder="Count" value={m.count}
+                <input type="number" min="0" placeholder="Count" inputMode="numeric" value={m.count}
                   onChange={e => { const n = [...manpower]; n[i].count = e.target.value; setManpower(n) }}
                   style={{ flex: 1, padding: '7px 10px', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '13px' }} />
                 <button type="button" onClick={() => setManpower(manpower.filter((_, j) => j !== i))}
@@ -285,7 +299,7 @@ function NewReportModal({ projects, profile, onClose, onCreated, report }: any) 
 
           {inp('Work Completed Today', 'work_completed', 'textarea')}
           {inp('Planned for Tomorrow', 'work_planned', 'textarea')}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+          <div className="grid-2">
             <div>{inp('Materials Received', 'materials_received', 'textarea')}</div>
             <div>{inp('Materials Pending', 'materials_pending', 'textarea')}</div>
             <div>{inp('Issues', 'issues', 'textarea')}</div>

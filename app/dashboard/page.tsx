@@ -9,6 +9,7 @@ export default function DashboardPage() {
   const [projects, setProjects] = useState<any[]>([])
   const [announcements, setAnnouncements] = useState<any[]>([])
   const [profile, setProfile] = useState<any>(null)
+  const [myTasks, setMyTasks] = useState<any[]>([])
   const supabase = createClient()
 
   useEffect(() => { load() }, [])
@@ -22,7 +23,7 @@ export default function DashboardPage() {
     const today = new Date().toISOString().split('T')[0]
     const [
       { count: ap }, { count: tt }, { count: dt }, { count: ot }, { count: ts },
-      { data: projs }, { data: anns }
+      { data: projs }, { data: anns }, { data: mine }
     ] = await Promise.all([
       supabase.from('projects').select('*', { count:'exact', head:true }).eq('status','active'),
       supabase.from('tasks').select('*', { count:'exact', head:true }),
@@ -32,11 +33,15 @@ export default function DashboardPage() {
       supabase.from('projects').select('*, department:departments(*), owner:profiles!owner_id(full_name)')
         .eq('status','active').order('updated_at', { ascending:false }).limit(6),
       supabase.from('announcements').select('*, author:profiles!author_id(full_name)')
-        .order('is_pinned', { ascending:false }).order('created_at', { ascending:false }).limit(4)
+        .order('is_pinned', { ascending:false }).order('created_at', { ascending:false }).limit(4),
+      supabase.from('tasks').select('id,title,status,priority,deadline,project_id, project:projects(name)')
+        .eq('assignee_id', user.id).neq('status','done')
+        .order('deadline', { ascending:true, nullsFirst:false }).limit(50)
     ])
     setStats({ activeProjects:ap||0, totalTasks:tt||0, doneTasks:dt||0, overdueTasks:ot||0, teamSize:ts||0 })
     setProjects(projs||[])
     setAnnouncements(anns||[])
+    setMyTasks(mine||[])
   }
 
   const hour = new Date().getHours()
@@ -64,8 +69,10 @@ export default function DashboardPage() {
         </p>
       </div>
 
+      <MyWeek tasks={myTasks} />
+
       {/* KPI row */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:12, marginBottom:28 }}>
+      <div className="kpi-grid">
         {KPI_CFG.map(k => (
           <div key={k.label} style={{
             background: k.alert ? '#FFF5F5' : '#fff',
@@ -86,7 +93,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Main content grid */}
-      <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:20 }}>
+      <div className="home-grid">
 
         {/* Projects */}
         <div style={{ background:'#fff', borderRadius:12, border:'1px solid var(--border-light)', overflow:'hidden' }}>
@@ -202,6 +209,66 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+const STATUS_LABEL: Record<string, string> = { todo:'To do', in_progress:'In progress', review:'In review' }
+
+/** The signed-in person's open tasks: overdue, due in the next 7 days, then the rest. */
+function MyWeek({ tasks }: { tasks: any[] }) {
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0)
+  const weekEnd = new Date(startOfToday); weekEnd.setDate(weekEnd.getDate() + 7)
+  const due = (t: any) => t.deadline ? new Date(t.deadline) : null
+  const overdue = tasks.filter(t => { const d = due(t); return d && d < startOfToday })
+  const thisWeek = tasks.filter(t => { const d = due(t); return d && d >= startOfToday && d < weekEnd })
+  const later = tasks.filter(t => { const d = due(t); return !d || d >= weekEnd })
+
+  const groups = [
+    { key:'overdue', label:'Overdue', items:overdue, color:'var(--danger)' },
+    { key:'week', label:'Due in the next 7 days', items:thisWeek, color:'var(--warning)' },
+    { key:'later', label:'Later or no date', items:later.slice(0, 5), color:'var(--mid-grey)', more: later.length - 5 },
+  ].filter(g => g.items.length > 0)
+
+  return (
+    <div style={{ background:'#fff', borderRadius:12, border:'1px solid var(--border-light)', marginBottom:24, overflow:'hidden' }}>
+      <div style={{ padding:'16px 20px 12px', borderBottom:'1px solid var(--border-light)', display:'flex', justifyContent:'space-between', alignItems:'center', gap:12 }}>
+        <div>
+          <h2 style={{ fontSize:15, fontWeight:700, margin:0 }}>My week</h2>
+          <p style={{ fontSize:12, color:'var(--mid-grey)', margin:'3px 0 0' }}>
+            {tasks.length === 0 ? 'Nothing assigned to you right now.'
+              : `${tasks.length} open task${tasks.length === 1 ? '' : 's'} assigned to you${overdue.length ? `, ${overdue.length} overdue` : ''}`}
+          </p>
+        </div>
+        <Link href="/dashboard/tasks" style={{ fontSize:12, color:'var(--charcoal)', textDecoration:'none', fontWeight:600,
+          padding:'5px 12px', background:'var(--cream)', borderRadius:6, border:'1px solid var(--border-light)', whiteSpace:'nowrap' }}>All tasks →</Link>
+      </div>
+      {groups.map(g => (
+        <div key={g.key}>
+          <div style={{ padding:'10px 20px 4px', fontSize:11, fontWeight:700, letterSpacing:'0.06em', color:g.color }}>
+            {g.label.toUpperCase()} · {g.key === 'later' ? later.length : g.items.length}
+          </div>
+          {g.items.map(t => (
+            <Link key={t.id} href={`/dashboard/projects/${t.project_id}`} style={{
+              display:'flex', justifyContent:'space-between', alignItems:'center', gap:12,
+              padding:'10px 20px', textDecoration:'none', borderTop:'1px solid var(--cream)', minHeight:44
+            }}>
+              <div style={{ minWidth:0 }}>
+                <div style={{ fontSize:14, fontWeight:600, color:'var(--charcoal)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{t.title}</div>
+                <div style={{ fontSize:12, color:'var(--mid-grey)', marginTop:2 }}>
+                  {t.project?.name || 'Project'} · {STATUS_LABEL[t.status] || t.status}
+                </div>
+              </div>
+              {t.deadline && (
+                <span style={{ fontSize:12, fontWeight:600, color:g.color, flexShrink:0 }}>{format(new Date(t.deadline), 'EEE, MMM d')}</span>
+              )}
+            </Link>
+          ))}
+          {g.key === 'later' && (g.more ?? 0) > 0 && (
+            <div style={{ padding:'8px 20px 12px', fontSize:12, color:'var(--mid-grey)' }}>and {g.more} more on the Tasks page</div>
+          )}
+        </div>
+      ))}
     </div>
   )
 }
