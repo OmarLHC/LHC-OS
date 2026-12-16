@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import type { Task, Profile, Department } from '@/lib/types'
 import { attachmentHref, uploadTaskAttachment } from '@/lib/attachments'
+import ProjectFormModal, { formatMoney } from '../ProjectFormModal'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: '#B4B4B5' },
@@ -31,19 +32,22 @@ export default function ProjectPage() {
   const [showEditProject, setShowEditProject] = useState(false)
   const [newTaskCol, setNewTaskCol] = useState('todo')
   const [dragTask, setDragTask] = useState<string | null>(null)
+  const [contract, setContract] = useState<any>(null)
   const supabase = createClient()
 
   useEffect(() => { if (id) load() }, [id])
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
-    const [{ data: proj }, { data: taskData }, { data: memberData }, { data: profiles }, { data: depts }, { data: prof }] = await Promise.all([
+    const [{ data: proj }, { data: taskData }, { data: memberData }, { data: profiles }, { data: depts }, { data: prof }, { data: money }] = await Promise.all([
       supabase.from('projects').select('*, department:departments(*), owner:profiles!owner_id(*)').eq('id', id).single(),
       supabase.from('tasks').select('*, assignee:profiles!assignee_id(id, full_name, avatar_url), department:departments(*)').eq('project_id', id).order('sort_order'),
       supabase.from('project_members').select('user:profiles!user_id(*)').eq('project_id', id),
       supabase.from('profiles').select('id, full_name, email, avatar_url').eq('is_active', true).order('full_name'),
       supabase.from('departments').select('*').order('name'),
       supabase.from('profiles').select('role').eq('id', user!.id).single(),
+      // Only admins and managers get a row back; the database hides it from everyone else.
+      supabase.from('project_contracts').select('*').eq('project_id', id).maybeSingle(),
     ])
     setProject(proj)
     setTasks(taskData || [])
@@ -51,6 +55,7 @@ export default function ProjectPage() {
     setAllProfiles((profiles || []) as any)
     setDepartments(depts || [])
     setProfile(prof)
+    setContract(money)
   }
 
   async function moveTask(taskId: string, newStatus: string) {
@@ -104,12 +109,16 @@ export default function ProjectPage() {
           style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '13px', padding: '0 0 8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
           ← Projects
         </button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <h1 style={{ fontSize: '22px', fontWeight: 700, margin: 0 }}>{project.name}</h1>
-            {project.client && <div style={{ color: '#888', fontSize: '14px', marginTop: '4px' }}>Client: {project.client}</div>}
+            {(project.client || project.location) && (
+              <div style={{ color: '#888', fontSize: '14px', marginTop: '4px' }}>
+                {[project.client && `Client: ${project.client}`, project.location].filter(Boolean).join(' · ')}
+              </div>
+            )}
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button onClick={() => setShowEditProject(true)} title="Edit this project"
               style={{ padding: '8px 16px', background: '#fff', border: '0.5px solid #E8E6E3', borderRadius: '8px',
                 fontSize: '13px', fontWeight: 500, cursor: 'pointer', color: '#505151' }}>
@@ -178,7 +187,7 @@ export default function ProjectPage() {
             </div>
             {project.deadline && (
               <div>
-                <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>DEADLINE</div>
+                <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>HANDOVER</div>
                 <div style={{ fontSize: '13px', fontWeight: 600, color: isOverdue ? '#A32D2D' : '#1A1A1A' }}>
                   {isOverdue ? '⚠ ' : ''}{format(new Date(project.deadline), 'MMM d, yyyy')}
                 </div>
@@ -191,6 +200,39 @@ export default function ProjectPage() {
               </div>
             </div>
           </div>
+
+          {(project.client_contact_name || project.client_contact_phone || project.client_contact_email) && (
+            <div style={{ background: '#fff', borderRadius: '10px', border: '0.5px solid #E8E6E3', padding: '12px 20px' }}>
+              <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>CLIENT CONTACT</div>
+              <div style={{ fontSize: '13px', fontWeight: 600 }}>{project.client_contact_name || '—'}</div>
+              <div style={{ fontSize: '12px', color: '#505151', display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '2px' }}>
+                {project.client_contact_phone && <a href={`tel:${project.client_contact_phone}`} style={{ color: '#185FA5' }}>{project.client_contact_phone}</a>}
+                {project.client_contact_email && <a href={`mailto:${project.client_contact_email}`} style={{ color: '#185FA5' }}>{project.client_contact_email}</a>}
+              </div>
+            </div>
+          )}
+
+          {contract && (
+            <div style={{ background: '#fff', borderRadius: '10px', border: '0.5px solid #E8E6E3', padding: '12px 20px',
+              display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>CONTRACT VALUE</div>
+                <div style={{ fontSize: '14px', fontWeight: 700 }}>{formatMoney(contract.contract_value, contract.currency)}</div>
+              </div>
+              {contract.signed_date && (
+                <div>
+                  <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>SIGNED</div>
+                  <div style={{ fontSize: '13px', fontWeight: 600 }}>{format(new Date(contract.signed_date), 'MMM d, yyyy')}</div>
+                </div>
+              )}
+              {contract.payment_terms && (
+                <div style={{ maxWidth: '320px' }}>
+                  <div style={{ fontSize: '11px', color: '#888', marginBottom: '2px' }}>PAYMENT TERMS</div>
+                  <div style={{ fontSize: '12px', color: '#505151', whiteSpace: 'pre-wrap' }}>{contract.payment_terms}</div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -310,14 +352,13 @@ export default function ProjectPage() {
 
       {/* New Task Modal */}
       {showEditProject && project && (
-        <EditProjectModal
+        <ProjectFormModal
           project={project}
+          contract={contract}
           departments={departments}
+          isManagement={profile?.role === 'admin' || profile?.role === 'manager'}
           onClose={() => setShowEditProject(false)}
-          onSaved={(updated: any) => {
-            setProject((p: any) => ({ ...p, ...updated }))
-            setShowEditProject(false)
-          }}
+          onSaved={() => { setShowEditProject(false); load() }}
         />
       )}
       {showNewTask && (
@@ -872,132 +913,3 @@ function TaskDetailModal({ task, profiles, departments, onClose, onUpdated, curr
   )
 }
 // rebuilt Tue Jun 23 14:04:04 UTC 2026
-
-function EditProjectModal({ project, departments, onClose, onSaved }: {
-  project: any, departments: any[], onClose: () => void, onSaved: (updated: any) => void
-}) {
-  const supabase = createClient()
-  const [loading, setLoading] = useState(false)
-  const [form, setForm] = useState({
-    name: project.name || '',
-    client: project.client || '',
-    description: project.description || '',
-    status: project.status || 'planning',
-    priority: project.priority || 'medium',
-    department_id: project.department_id || '',
-    deadline: project.deadline ? project.deadline.split('T')[0] : '',
-    start_date: project.start_date ? project.start_date.split('T')[0] : '',
-  })
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault()
-    setLoading(true)
-    const payload = {
-      name: form.name,
-      client: form.client || null,
-      description: form.description || null,
-      status: form.status,
-      priority: form.priority,
-      department_id: form.department_id || null,
-      deadline: form.deadline || null,
-      start_date: form.start_date || null,
-    }
-    const res = await fetch('/api/projects/update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: project.id, payload })
-    })
-    if (res.ok) {
-      onSaved(payload)
-    } else {
-      const err = await res.json()
-      alert('Save failed: ' + (err.error || 'Unknown error'))
-      setLoading(false)
-    }
-  }
-
-  const inputStyle = { width: '100%', padding: '9px 12px', border: '0.5px solid #E8E6E3', borderRadius: '8px', fontSize: '14px', boxSizing: 'border-box' as const }
-  const labelStyle = { display: 'block' as const, fontSize: '12px', fontWeight: 500 as const, color: '#505151', marginBottom: '6px' }
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex',
-      alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '24px' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '560px', maxHeight: '90vh', overflow: 'auto' }}>
-        <form onSubmit={save}>
-          {/* Header */}
-          <div style={{ padding: '24px 28px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Edit Project</h2>
-            <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#888' }}>×</button>
-          </div>
-
-          {/* Body */}
-          <div style={{ padding: '20px 28px' }}>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={labelStyle}>Project Name *</label>
-              <input required value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} style={inputStyle} />
-            </div>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={labelStyle}>Client</label>
-              <input value={form.client} onChange={e => setForm(p => ({ ...p, client: e.target.value }))} placeholder="Client name" style={inputStyle} />
-            </div>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={labelStyle}>Description</label>
-              <textarea rows={3} value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))}
-                style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
-              <div>
-                <label style={labelStyle}>Status</label>
-                <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value }))} style={inputStyle}>
-                  <option value="planning">Planning</option>
-                  <option value="active">Active</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Priority</label>
-                <select value={form.priority} onChange={e => setForm(p => ({ ...p, priority: e.target.value }))} style={inputStyle}>
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical</option>
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Department</label>
-                <select value={form.department_id} onChange={e => setForm(p => ({ ...p, department_id: e.target.value }))} style={inputStyle}>
-                  <option value="">None</option>
-                  {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Start Date</label>
-                <input type="date" value={form.start_date} onChange={e => setForm(p => ({ ...p, start_date: e.target.value }))} style={inputStyle} />
-              </div>
-              <div>
-                <label style={labelStyle}>Deadline</label>
-                <input type="date" value={form.deadline} onChange={e => setForm(p => ({ ...p, deadline: e.target.value }))} style={inputStyle} />
-              </div>
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div style={{ padding: '16px 28px', borderTop: '0.5px solid #E8E6E3', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button type="button" onClick={onClose}
-              style={{ padding: '9px 18px', border: '0.5px solid #E8E6E3', borderRadius: '8px', background: '#fff', fontSize: '14px', cursor: 'pointer' }}>
-              Cancel
-            </button>
-            <button type="submit" disabled={loading}
-              style={{ padding: '9px 24px', background: '#FFCB1A', border: 'none', borderRadius: '8px', fontSize: '14px', fontWeight: 700, cursor: 'pointer', color: '#000' }}>
-              {loading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}

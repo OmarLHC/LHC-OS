@@ -48,6 +48,10 @@ export interface Project {
   name: string
   description: string | null
   client: string | null
+  location: string | null
+  client_contact_name: string | null
+  client_contact_phone: string | null
+  client_contact_email: string | null
   department_id: string | null
   owner_id: string | null
   status: ProjectStatus
@@ -61,6 +65,17 @@ export interface Project {
   owner?: Profile
   members?: Profile[]
   task_count?: number
+}
+
+/** Contract money for a project. Only admins and managers can read this table. */
+export interface ProjectContract {
+  project_id: string
+  contract_value: number | null
+  currency: string
+  signed_date: string | null
+  payment_terms: string | null
+  notes: string | null
+  updated_at?: string
 }
 
 export interface Task {
