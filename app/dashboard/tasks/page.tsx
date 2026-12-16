@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { format, isPast } from 'date-fns'
+import { attachmentHref, uploadTaskAttachment } from '@/lib/attachments'
 
 const TASK_TYPES = ['All Types', 'BOQ', 'Contract', 'Drawing', 'Other', 'Photo', 'Site Report', 'Submittal', 'Tender Offer']
 const STATUSES = ['All Statuses', 'todo', 'in_progress', 'review', 'done', 'overdue']
@@ -166,7 +167,7 @@ export default function AllTasksPage() {
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                         {task.attachment_url && (
-                          <a href={task.attachment_url} target="_blank" rel="noopener noreferrer"
+                          <a href={attachmentHref(task.id)} target="_blank" rel="noopener noreferrer"
                             onClick={e => e.stopPropagation()}
                             style={{ fontSize: '14px', color: '#FFCB1A', textDecoration: 'none' }}
                             title={task.attachment_name || 'Attachment'}>📎</a>
@@ -233,13 +234,14 @@ function TaskDetailModal({ task, profiles, departments, onClose, onUpdated, curr
     let attachment_name = task.attachment_name
     if (attachFile && isManagement) {
       setUploading(true)
-      const ext = attachFile.name.split('.').pop()
-      const path = `tasks/${task.project_id}/${Date.now()}.${ext}`
-      const { error: upErr } = await supabase.storage.from('lhc-documents').upload(path, attachFile)
-      if (!upErr) {
-        const { data: { publicUrl } } = supabase.storage.from('lhc-documents').getPublicUrl(path)
-        attachment_url = publicUrl
+      try {
+        attachment_url = await uploadTaskAttachment(task.project_id, attachFile)
         attachment_name = attachFile.name
+      } catch (err) {
+        alert(`Couldn't attach the file: ${(err as Error).message}`)
+        setUploading(false)
+        setSaving(false)
+        return
       }
       setUploading(false)
     }
@@ -301,7 +303,7 @@ function TaskDetailModal({ task, profiles, departments, onClose, onUpdated, curr
               {task.attachment_url ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: isManagement ? '10px' : '0' }}>
                   <span style={{ fontSize: '18px' }}>📎</span>
-                  <a href={task.attachment_url} target="_blank" rel="noopener noreferrer"
+                  <a href={attachmentHref(task.id)} target="_blank" rel="noopener noreferrer"
                     style={{ fontSize: '14px', color: '#FFCB1A', fontWeight: 500, textDecoration: 'none', borderBottom: '1px solid #FFCB1A' }}>
                     {task.attachment_name || 'View Attachment'}
                   </a>
