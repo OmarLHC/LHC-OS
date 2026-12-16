@@ -20,6 +20,7 @@ const NAV = [
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [menuOpen, setMenuOpen] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
   const supabase = createClient()
@@ -34,6 +35,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setLoading(false)
     })
   }, [])
+
+  // Close the phone menu whenever the page changes
+  useEffect(() => { setMenuOpen(false) }, [pathname])
 
   async function handleSignOut() {
     await supabase.auth.signOut()
@@ -51,8 +55,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div style={{ display:'flex', minHeight:'100vh' }}>
+      <div className={`os-backdrop${menuOpen ? ' open' : ''}`} onClick={() => setMenuOpen(false)} />
       {/* ── SIDEBAR ── */}
-      <aside style={{
+      <aside className={`os-sidebar${menuOpen ? ' open' : ''}`} style={{
         width: 232, background:'#0A0A0A',
         display:'flex', flexDirection:'column',
         position:'fixed', top:0, left:0, bottom:0, zIndex:50,
@@ -136,15 +141,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       {/* ── MAIN ── */}
-      <main style={{ marginLeft:232, flex:1, minHeight:'100vh', display:'flex', flexDirection:'column' }}>
+      <main className="os-main" style={{ flex:1, minWidth:0, minHeight:'100vh', display:'flex', flexDirection:'column' }}>
         {/* Top bar */}
         <header style={{
           height:54, background:'#fff',
           borderBottom:'1px solid var(--border-light)',
           display:'flex', alignItems:'center', justifyContent:'space-between',
-          padding:'0 28px', position:'sticky', top:0, zIndex:40
+          padding:'0 clamp(16px, 3vw, 28px)', position:'sticky', top:0, zIndex:40
         }}>
-          <div style={{ fontSize:13, color:'var(--mid-grey)' }}>
+          <button className="os-menu-btn" aria-label="Open menu" onClick={() => setMenuOpen(true)} style={{
+            alignItems:'center', justifyContent:'center', width:40, height:40, marginLeft:-8,
+            background:'transparent', border:'none', cursor:'pointer', color:'var(--charcoal)'
+          }}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+          </button>
+          <div className="os-date" style={{ fontSize:13, color:'var(--mid-grey)' }}>
             {new Date().toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric', year:'numeric' })}
           </div>
           <div style={{ display:'flex', alignItems:'center', gap:14 }}>
@@ -156,7 +167,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </header>
 
         {/* Content */}
-        <div style={{ flex:1, padding:'28px 32px' }} className="fade-in">
+        <div className="os-content fade-in" style={{ flex:1 }}>
           {children}
         </div>
       </main>
