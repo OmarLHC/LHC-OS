@@ -1,14 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { adminClient } from '@/lib/auth'
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+const supabase = adminClient()
+
+// Public lookup used by the invite page before the person has an account.
+// Returns only what the page shows, and only for a valid token.
+export async function GET(req: NextRequest) {
+  const token = req.nextUrl.searchParams.get('token')
+  if (!token) return NextResponse.json({ error: 'Invalid or expired invitation.' }, { status: 400 })
+  const { data: invite } = await supabase
+    .from('invitations').select('email, full_name, expires_at, accepted_at')
+    .eq('token', token).maybeSingle()
+  if (!invite) return NextResponse.json({ error: 'Invalid or expired invitation.' }, { status: 404 })
+  if (invite.accepted_at) return NextResponse.json({ error: 'This invitation has already been used.' }, { status: 400 })
+  if (new Date(invite.expires_at) < new Date()) return NextResponse.json({ error: 'This invitation has expired.' }, { status: 400 })
+  return NextResponse.json({ email: invite.email, full_name: invite.full_name })
+}
 
 export async function POST(req: NextRequest) {
   try {
     const { token, password } = await req.json()
+    if (!token || typeof token !== 'string') return NextResponse.json({ error: 'Invalid invitation.' }, { status: 400 })
+    if (typeof password !== 'string' || password.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters.' }, { status: 400 })
+    }
 
     // Validate invitation
     const { data: invite, error: invErr } = await supabase

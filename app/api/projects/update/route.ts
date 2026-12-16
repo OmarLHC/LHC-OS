@@ -1,21 +1,39 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { adminClient, requireUser, isManagement, pick } from '@/lib/auth'
+
+// Fields the app is allowed to change on a project. Anything else in the request is ignored.
+const EDITABLE = ['name', 'client', 'description', 'status', 'priority', 'department_id', 'deadline', 'start_date'] as const
+const STATUSES = ['planning', 'active', 'on_hold', 'completed', 'cancelled']
 
 export async function POST(req: Request) {
-  const userSupabase = await createServerClient()
-  const { data: { user }, error: authError } = await userSupabase.auth.getUser()
-  if (!user || authError) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const auth = await requireUser()
+  if (!auth.ok) return auth.response
 
-  const { projectId, payload } = await req.json()
+  const { projectId, payload } = await req.json().catch(() => ({}))
   if (!projectId || !payload) return NextResponse.json({ error: 'Missing data' }, { status: 400 })
 
-  const admin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  const admin = adminClient()
+  const { data: project } = await admin
+    .from('projects').select('id, owner_id, department_id').eq('id', projectId).maybeSingle()
+  if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
 
-  const { error } = await admin.from('projects').update(payload).eq('id', projectId)
+  // Same rule as the database: management, the project owner, or the project's department.
+  const allowed = isManagement(auth.profile)
+    || project.owner_id === auth.userId
+    || (!!project.department_id && project.department_id === auth.profile.department_id)
+  if (!allowed) return NextResponse.json({ error: 'You do not have permission to edit this project.' }, { status: 403 })
+
+  const update = pick<Record<string, unknown>>(payload, EDITABLE)
+  if ('status' in update && !STATUSES.includes(String(update.status))) {
+    return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
+  }
+  // Only management can move a project to another department.
+  if ('department_id' in update && update.department_id !== project.department_id && !isManagement(auth.profile)) {
+    delete update.department_id
+  }
+  if (Object.keys(update).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
+
+  const { error } = await admin.from('projects').update(update).eq('id', projectId)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ ok: true })
 }

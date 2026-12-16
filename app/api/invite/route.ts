@@ -1,23 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
+import { adminClient, requireUser, escapeHtml, isEmail, ROLES } from '@/lib/auth'
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: NextRequest) {
-  try {
-    const { full_name, email, role, department_id, title, invited_by } = await req.json()
+  const auth = await requireUser(['admin'])
+  if (!auth.ok) return auth.response
+  const supabase = adminClient()
 
-    if (!email.endsWith('@lighthouseegypt.com')) {
+  try {
+    const body = await req.json()
+    const full_name = String(body.full_name ?? '').trim()
+    const email = String(body.email ?? '').trim().toLowerCase()
+    const role = body.role
+    const department_id = body.department_id
+    const title = body.title
+
+    if (!full_name) return NextResponse.json({ error: 'Name is required.' }, { status: 400 })
+    if (!ROLES.includes(role)) return NextResponse.json({ error: 'Invalid role.' }, { status: 400 })
+    if (!isEmail(email) || !email.endsWith('@lighthouseegypt.com')) {
       return NextResponse.json({ error: 'Must use @lighthouseegypt.com email.' }, { status: 400 })
     }
 
     // Check not already a member
-    const { data: existing } = await supabase.from('profiles').select('id').eq('email', email).single()
+    const { data: existing } = await supabase.from('profiles').select('id').eq('email', email).maybeSingle()
     if (existing) return NextResponse.json({ error: 'This email already has an account.' }, { status: 400 })
 
     // Create invitation record
@@ -25,7 +32,7 @@ export async function POST(req: NextRequest) {
       full_name, email, role,
       department_id: department_id || null,
       title: title || null,
-      invited_by: invited_by || null
+      invited_by: auth.userId
     }).select().single()
 
     if (invErr) throw invErr
@@ -53,7 +60,7 @@ export async function POST(req: NextRequest) {
               </div>
             </div>
             <div style="padding: 32px;">
-              <h1 style="font-size: 22px; font-weight: 700; color: #1A1A1A; margin: 0 0 8px;">Welcome, ${full_name}</h1>
+              <h1 style="font-size: 22px; font-weight: 700; color: #1A1A1A; margin: 0 0 8px;">Welcome, ${escapeHtml(full_name)}</h1>
               <p style="color: #505151; font-size: 15px; line-height: 1.6; margin: 0 0 28px;">
                 You've been invited to join the Lighthouse Construction internal operating system.
                 This is where the team tracks projects, tasks, and company announcements.

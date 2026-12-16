@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
+import { adminClient, requireUser, isManagement, escapeHtml } from '@/lib/auth'
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser()
+  if (!auth.ok) return auth.response
+  const supabase = adminClient()
+
   try {
     const { announcementId } = await req.json()
 
@@ -19,6 +19,10 @@ export async function POST(req: NextRequest) {
       .eq('id', announcementId).single()
 
     if (annErr || !ann) return NextResponse.json({ error: 'Announcement not found.' }, { status: 404 })
+    // Only the author or management can email an announcement to staff.
+    if (ann.author_id !== auth.userId && !isManagement(auth.profile)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     // Get recipients
     let query = supabase.from('profiles').select('email, full_name').eq('is_active', true)
@@ -46,7 +50,7 @@ export async function POST(req: NextRequest) {
             <div style="background: #000; padding: 20px 28px; display: flex; align-items: center; gap: 12px;">
               <div style="width: 32px; height: 32px; background: #FFCB1A; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; color: #000; vertical-align: middle;">L</div>
               <span style="color: #fff; font-size: 14px; font-weight: 600; vertical-align: middle; margin-left: 8px;">Lighthouse Construction</span>
-              ${ann.audience === 'department' ? `<span style="background: #185FA5; color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 4px; margin-left: 8px;">${ann.department?.name}</span>` : ''}
+              ${ann.audience === 'department' ? `<span style="background: #185FA5; color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 4px; margin-left: 8px;">${escapeHtml(ann.department?.name)}</span>` : ''}
             </div>
 
             <div style="padding: 28px 32px;">
@@ -54,14 +58,14 @@ export async function POST(req: NextRequest) {
                 Company Announcement
               </div>
               <h1 style="font-size: 22px; font-weight: 700; color: #1A1A1A; margin: 0 0 16px; line-height: 1.3;">
-                ${ann.title}
+                ${escapeHtml(ann.title)}
               </h1>
               <div style="font-size: 15px; color: #505151; line-height: 1.7; white-space: pre-wrap; margin-bottom: 24px;">
-${ann.body}
+${escapeHtml(ann.body)}
               </div>
               <div style="border-top: 1px solid #E8E6E3; padding-top: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                 <div style="font-size: 12px; color: #B4B4B5;">
-                  Posted by <strong style="color: #888;">${ann.author?.full_name}</strong>
+                  Posted by <strong style="color: #888;">${escapeHtml(ann.author?.full_name)}</strong>
                 </div>
                 <a href="${appUrl}/dashboard/announcements" style="font-size: 13px; color: #185FA5; text-decoration: none; font-weight: 500;">
                   View in LHC OS →

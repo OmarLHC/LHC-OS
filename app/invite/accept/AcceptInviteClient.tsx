@@ -1,7 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 
 export default function AcceptInviteClient() {
   const [password, setPassword] = useState('')
@@ -12,20 +11,18 @@ export default function AcceptInviteClient() {
   const [checking, setChecking] = useState(true)
   const searchParams = useSearchParams()
   const router = useRouter()
-  const supabase = createClient()
   const token = searchParams.get('token')
 
   useEffect(() => {
     if (!token) { setChecking(false); return }
-    supabase.from('invitations').select('email, full_name, expires_at, accepted_at')
-      .eq('token', token).single()
-      .then(({ data, error }) => {
-        if (error || !data) { setError('Invalid or expired invitation.') }
-        else if (data.accepted_at) { setError('This invitation has already been used.') }
-        else if (new Date(data.expires_at) < new Date()) { setError('This invitation has expired.') }
+    fetch(`/api/accept-invite?token=${encodeURIComponent(token)}`)
+      .then(async res => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) setError(data.error || 'Invalid or expired invitation.')
         else setInvite({ email: data.email, full_name: data.full_name })
-        setChecking(false)
       })
+      .catch(() => setError('Could not check the invitation. Please try again.'))
+      .finally(() => setChecking(false))
   }, [token])
 
   async function handleSubmit(e: React.FormEvent) {

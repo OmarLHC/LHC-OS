@@ -303,19 +303,17 @@ function DocDetailModal({ doc, isManagement, profile, onClose, onUpdated }: any)
   async function sendToClient() {
     if (!clientEmail) return
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    // Get signed URL via server to bypass storage JWT issue
-    const urlRes = await fetch('/api/documents/signed-url', {
+    const res = await fetch('/api/documents/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ storagePath: doc.storage_path, expiresIn: 60 * 60 * 24 })
+      body: JSON.stringify({ documentId: doc.id, clientEmail, message: emailMessage })
     })
-    const urlJson = await urlRes.json()
-    await fetch('/api/documents/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentId: doc.id, clientEmail, message: emailMessage, downloadUrl: urlJson.signedUrl, sentBy: user?.id })
-    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      alert('Send failed: ' + (err.error || 'Unknown error'))
+      setLoading(false)
+      return
+    }
     onUpdated()
   }
 
