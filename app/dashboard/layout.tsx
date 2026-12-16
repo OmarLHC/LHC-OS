@@ -9,13 +9,15 @@ import type { Profile } from '@/lib/types'
 const NAV = [
   { href: '/dashboard',               label: 'Overview',      icon: <OverviewIcon /> },
   { href: '/dashboard/projects',      label: 'Projects',      icon: <ProjectsIcon /> },
+  { href: '/dashboard/bd',            label: 'BD',            icon: <BdIcon />, managementOnly: true },
   { href: '/dashboard/tasks',         label: 'Tasks',         icon: <TasksIcon /> },
   { href: '/dashboard/reports',       label: 'Site Reports',  icon: <ReportsIcon /> },
   { href: '/dashboard/documents',     label: 'Documents',     icon: <DocsIcon /> },
   { href: '/dashboard/announcements', label: 'Announcements', icon: <AnnIcon /> },
   { href: '/dashboard/people',        label: 'People',        icon: <PeopleIcon /> },
   { href: '/dashboard/admin',         label: 'Admin',         icon: <AdminIcon />, adminOnly: true },
-]
+] as { href: string; label: string; icon: React.ReactNode; adminOnly?: boolean; managementOnly?: boolean }[]
+
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -76,7 +78,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div style={{ fontSize:10, color:'#333', letterSpacing:'0.12em', fontWeight:600, padding:'6px 10px 8px' }}>
             MAIN MENU
           </div>
-          {NAV.filter(n => !n.adminOnly || profile?.role === 'admin').map(item => {
+          {NAV.filter(n =>
+            (!n.adminOnly || profile?.role === 'admin') &&
+            (!n.managementOnly || profile?.role === 'admin' || profile?.role === 'manager')
+          ).map(item => {
             const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
             return (
               <Link key={item.href} href={item.href} style={{
@@ -201,4 +206,7 @@ function ReportsIcon() {
 }
 function DocsIcon() {
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1h6l4 4v9a1 1 0 01-1 1H3a1 1 0 01-1-1V2a1 1 0 011-1z" stroke="currentColor" strokeWidth="1.5"/><path d="M9 1v4h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+}
+function BdIcon() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1" y="9" width="3" height="6" rx="1" fill="currentColor" opacity=".5"/><rect x="6.5" y="5" width="3" height="10" rx="1" fill="currentColor" opacity=".75"/><rect x="12" y="1" width="3" height="14" rx="1" fill="currentColor"/></svg>
 }
