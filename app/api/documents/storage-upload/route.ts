@@ -17,6 +17,13 @@ export async function POST(request: Request) {
   if (!file || !path) {
     return NextResponse.json({ error: 'Missing file or path' }, { status: 400 })
   }
+  // Uploads may only go into the documents folder, never over other files.
+  if (!/^documents\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(path) || path.includes('..')) {
+    return NextResponse.json({ error: 'Invalid upload path' }, { status: 400 })
+  }
+  if (file.size > 50 * 1024 * 1024) {
+    return NextResponse.json({ error: 'File is larger than 50 MB' }, { status: 400 })
+  }
 
   // Use service role key for storage upload — bypasses RLS
   const adminSupabase = createClient(

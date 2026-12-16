@@ -36,25 +36,33 @@ export default function AdminPage() {
     setLoading(false)
   }
 
+  async function peopleAction(payload: Record<string, unknown>) {
+    const res = await fetch('/api/admin/people', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      alert(err.error || 'Change failed.')
+    }
+  }
+
   async function updateRole(userId: string, role: string) {
-    await supabase.from('profiles').update({ role }).eq('id', userId)
+    await peopleAction({ action: 'set_role', userId, role })
     load()
   }
 
   async function toggleActive(userId: string, current: boolean) {
-    await supabase.from('profiles').update({ is_active: !current }).eq('id', userId)
+    await peopleAction({ action: 'set_active', userId, isActive: !current })
     load()
   }
 
   async function revokeInvite(inviteId: string) {
     if (!confirm('Revoke this invitation?')) return
-    await supabase.from('invitations').delete().eq('id', inviteId)
+    await peopleAction({ action: 'revoke_invite', inviteId })
     load()
   }
 
   async function resendInvite(inviteId: string) {
-    await fetch('/api/invite/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inviteId }) })
-    alert('Invitation resent.')
+    const res = await fetch('/api/invite/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inviteId }) })
+    alert(res.ok ? 'Invitation resent.' : 'Could not resend the invitation.')
   }
 
   if (loading) return <div style={{ padding: '40px', textAlign: 'center', color: '#888' }}>Loading...</div>

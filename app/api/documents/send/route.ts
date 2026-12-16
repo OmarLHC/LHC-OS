@@ -1,19 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
+import { adminClient, requireUser, MANAGEMENT, escapeHtml, isEmail } from '@/lib/auth'
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: NextRequest) {
+  // Only admins and managers can send documents outside the company.
+  const auth = await requireUser(MANAGEMENT)
+  if (!auth.ok) return auth.response
+  const supabase = adminClient()
+
   try {
-    const { documentId, clientEmail, message, downloadUrl, sentBy } = await req.json()
+    const { documentId, clientEmail: rawEmail, message } = await req.json()
+    const clientEmail = String(rawEmail ?? '').trim()
+    if (!documentId || !isEmail(clientEmail)) {
+      return NextResponse.json({ error: 'A valid client email is required.' }, { status: 400 })
+    }
 
     const { data: doc } = await supabase.from('documents')
       .select('*, project:projects(name), uploader:profiles!uploaded_by(full_name)')
       .eq('id', documentId).single()
 
     if (!doc) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    if (!['approved', 'sent_to_client'].includes(doc.status)) {
+      return NextResponse.json({ error: 'Only approved documents can be sent to a client.' }, { status: 400 })
+    }
+
+    // Make the download link here, from the document's own file, never from the browser.
+    const { data: signed, error: signErr } = await supabase.storage
+      .from('lhc-documents')
+      .createSignedUrl(doc.storage_path, 60 * 60 * 24)
+    if (signErr || !signed?.signedUrl) {
+      return NextResponse.json({ error: 'Could not create a download link.' }, { status: 500 })
+    }
+    const downloadUrl = signed.signedUrl
 
     await resend.emails.send({
       from: 'Lighthouse Construction <noreply@lhc-eg.com>',
@@ -34,14 +54,14 @@ export async function POST(req: NextRequest) {
               </div>
             </div>
             <div style="padding: 32px;">
-              <h2 style="font-size: 20px; font-weight: 700; color: #1A1A1A; margin: 0 0 8px;">${doc.name}</h2>
-              <p style="color: #505151; font-size: 14px; margin: 0 0 24px;">Project: <strong>${doc.project?.name}</strong></p>
-              ${message ? `<div style="background: #F5F4F1; border-radius: 10px; padding: 16px; margin-bottom: 24px; font-size: 14px; color: #505151; line-height: 1.6;">${message}</div>` : ''}
-              <a href="${downloadUrl}" style="display: block; background: #FFCB1A; color: #000; text-align: center; padding: 14px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 15px; margin-bottom: 24px;">
+              <h2 style="font-size: 20px; font-weight: 700; color: #1A1A1A; margin: 0 0 8px;">${escapeHtml(doc.name)}</h2>
+              <p style="color: #505151; font-size: 14px; margin: 0 0 24px;">Project: <strong>${escapeHtml(doc.project?.name)}</strong></p>
+              ${message ? `<div style="background: #F5F4F1; border-radius: 10px; padding: 16px; margin-bottom: 24px; font-size: 14px; color: #505151; line-height: 1.6; white-space: pre-wrap;">${escapeHtml(message)}</div>` : ''}
+              <a href="${escapeHtml(downloadUrl)}" style="display: block; background: #FFCB1A; color: #000; text-align: center; padding: 14px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 15px; margin-bottom: 24px;">
                 ↓ Download Document
               </a>
               <div style="border-top: 1px solid #E8E6E3; padding-top: 16px; font-size: 12px; color: #B4B4B5;">
-                Sent by ${doc.uploader?.full_name} · Lighthouse Construction · This download link expires in 24 hours.
+                Sent by ${escapeHtml(auth.profile.full_name)} · Lighthouse Construction · This download link expires in 24 hours.
               </div>
             </div>
           </div>
@@ -53,7 +73,7 @@ export async function POST(req: NextRequest) {
     await supabase.from('documents').update({
       status: 'sent_to_client',
       sent_to_client_at: new Date().toISOString(),
-      sent_to_client_by: sentBy,
+      sent_to_client_by: auth.userId,
       client_email: clientEmail
     }).eq('id', documentId)
 
