@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { adminClient, requireUser, isManagement, pick } from '@/lib/auth'
 
 // Fields the app is allowed to change on a project. Anything else in the request is ignored.
-const EDITABLE = ['name', 'client', 'description', 'status', 'priority', 'department_id', 'deadline', 'start_date'] as const
+const EDITABLE = ['name', 'client', 'location', 'client_contact_name', 'client_contact_phone', 'client_contact_email', 'description', 'status', 'priority', 'department_id', 'deadline', 'start_date'] as const
 const STATUSES = ['planning', 'active', 'on_hold', 'completed', 'cancelled']
 
 export async function POST(req: Request) {
@@ -30,6 +30,9 @@ export async function POST(req: Request) {
   // Only management can move a project to another department.
   if ('department_id' in update && update.department_id !== project.department_id && !isManagement(auth.profile)) {
     delete update.department_id
+  }
+  if ('name' in update && !String(update.name ?? '').trim()) {
+    return NextResponse.json({ error: 'Project name is required' }, { status: 400 })
   }
   if (Object.keys(update).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
