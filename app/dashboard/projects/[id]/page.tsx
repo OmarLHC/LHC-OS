@@ -6,6 +6,7 @@ import { format } from 'date-fns'
 import type { Task, Profile, Department } from '@/lib/types'
 import { attachmentHref, uploadTaskAttachment } from '@/lib/attachments'
 import ProjectFormModal, { formatMoney } from '../ProjectFormModal'
+import BillingPanel from '../BillingPanel'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: '#B4B4B5' },
@@ -26,7 +27,7 @@ export default function ProjectPage() {
   const [members, setMembers] = useState<Profile[]>([])
   const [allProfiles, setAllProfiles] = useState<Profile[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
-  const [view, setView] = useState<'kanban' | 'list' | 'gantt'>('kanban')
+  const [view, setView] = useState<'kanban' | 'list' | 'gantt' | 'billing'>('kanban')
   const [showNewTask, setShowNewTask] = useState(false)
   const [selectedTask, setSelectedTask] = useState<any>(null)
   const [showEditProject, setShowEditProject] = useState(false)
@@ -98,6 +99,7 @@ export default function ProjectPage() {
 
   if (!project) return <div style={{ padding: '40px', textAlign: 'center', color: '#888' }}>Loading...</div>
 
+  const isManagement = profile?.role === 'admin' || profile?.role === 'manager'
   const tasksByCol = (colId: string) => tasks.filter(t => t.status === colId)
   const isOverdue = project.deadline && new Date(project.deadline) < new Date() && project.status !== 'completed'
 
@@ -134,13 +136,13 @@ export default function ProjectPage() {
                 fontSize: '13px', fontWeight: 700, cursor: 'pointer', color: '#000' }}>
               + Add Task
             </button>
-            {(['kanban','list','gantt'] as const).map(v => (
+            {(['kanban','list','gantt', ...(isManagement ? ['billing'] as const : [])] as const).map(v => (
               <button key={v} onClick={() => setView(v)}
                 style={{ padding: '7px 14px', fontSize: '13px', cursor: 'pointer', borderRadius: '8px',
                   fontFamily: 'inherit', border: view === v ? 'none' : '0.5px solid #E8E6E3',
                   background: view === v ? '#1A1A1A' : '#fff',
                   color: view === v ? '#fff' : '#1A1A1A', fontWeight: view === v ? 600 : 400 }}>
-                {v === 'kanban' ? 'Board' : v === 'list' ? 'List' : 'Timeline'}
+                {v === 'kanban' ? 'Board' : v === 'list' ? 'List' : v === 'gantt' ? 'Timeline' : 'Billing'}
               </button>
             ))}
           </div>
@@ -343,6 +345,9 @@ export default function ProjectPage() {
         </div>
       )}
 
+      {/* BILLING VIEW (admins and managers) */}
+      {view === 'billing' && isManagement && <BillingPanel projectId={id as string} contract={contract} />}
+
       {/* GANTT / TIMELINE VIEW */}
       {view === 'gantt' && (
         <div style={{ background: '#fff', borderRadius: '12px', border: '0.5px solid #E8E6E3', padding: '24px' }}>
@@ -356,7 +361,7 @@ export default function ProjectPage() {
           project={project}
           contract={contract}
           departments={departments}
-          isManagement={profile?.role === 'admin' || profile?.role === 'manager'}
+          isManagement={isManagement}
           onClose={() => setShowEditProject(false)}
           onSaved={() => { setShowEditProject(false); load() }}
         />
